@@ -1,5 +1,7 @@
 import streamlit as st
 import sqlite3
+import os
+from auth import hash_password, verify_password
 import pandas as pd
 from datetime import datetime, timedelta
 import matplotlib.pyplot as plt
@@ -10,7 +12,7 @@ if "user_logged_in" not in st.session_state:
     st.session_state.current_user = None
 
 # Veritabanı bağlantısı
-conn = sqlite3.connect("sleepwise.db", check_same_thread=False)
+conn = sqlite3.connect(os.getenv("SLEEPWISE_DB", "sleepwise_local.db"), check_same_thread=False)
 cursor = conn.cursor()
 
 # Tablolar
@@ -48,22 +50,30 @@ login_pass = st.sidebar.text_input("Şifre", type="password")
 
 if auth_mode == "Kayıt Ol":
     if st.sidebar.button("Kayıt Ol"):
+        if not login_email.strip() or len(login_pass) < 12:
+            st.sidebar.error("E-posta ve en az 12 karakterli şifre gerekli.")
+            st.stop()
         try:
-            cursor.execute("INSERT INTO users (email, password) VALUES (?, ?)", (login_email, login_pass))
+            cursor.execute("INSERT INTO users (email, password) VALUES (?, ?)", (login_email.strip().lower(), hash_password(login_pass)))
             conn.commit()
             st.sidebar.success("Kayıt başarılı! Giriş yapabilirsiniz.")
         except:
             st.sidebar.error("Bu e-posta zaten kayıtlı.")
 elif auth_mode == "Giriş Yap":
     if st.sidebar.button("Giriş Yap"):
-        cursor.execute("SELECT * FROM users WHERE email = ? AND password = ?", (login_email, login_pass))
+        cursor.execute("SELECT * FROM users WHERE email = ?", (login_email.strip().lower(),))
         user = cursor.fetchone()
-        if user:
+        if user and verify_password(login_pass, user[2]):
             st.sidebar.success(f"Hoş geldin, {login_email}")
             st.session_state.user_logged_in = True
-            st.session_state.current_user = login_email
+            st.session_state.current_user = login_email.strip().lower()
         else:
             st.sidebar.error("E-posta veya şifre hatalı.")
+
+if st.session_state.user_logged_in and st.sidebar.button("Çıkış Yap"):
+    st.session_state.user_logged_in = False
+    st.session_state.current_user = None
+    st.rerun()
 
 # Eğer giriş yaptıysa uygulamayı göster
 if st.session_state.user_logged_in:
